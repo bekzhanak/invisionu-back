@@ -33,6 +33,7 @@ from app.schemas.applicant import (
     QuestionnaireSectionPayload,
     SocialSupportSectionPayload,
 )
+from app.services.audio_extraction_service import AudioExtractionServiceError, enqueue_audio_extraction
 from app.services.case_service import CaseServiceError, get_current_case_question, send_case_notification_for_application
 from app.services.storage_service import (
     StorageServiceError,
@@ -174,7 +175,7 @@ def list_applications(
 def get_application(db: Session, application_id: int) -> Application | None:
     statement = (
         select(Application)
-        .options(selectinload(Application.files))
+        .options(selectinload(Application.files), selectinload(Application.audio_extraction))
         .where(Application.id == application_id)
     )
     return db.scalar(statement)
@@ -218,7 +219,7 @@ def get_application_file_download(
 def get_or_create_application_for_user(db: Session, user: User) -> Application:
     statement = (
         select(Application)
-        .options(selectinload(Application.files))
+        .options(selectinload(Application.files), selectinload(Application.audio_extraction))
         .where(Application.user_id == user.id)
     )
     application = db.scalar(statement)
@@ -298,6 +299,9 @@ def upload_application_file(
     category: ApplicationFileCategory,
     upload: UploadFile,
 ) -> ApplicationFile:
+    if application.form_status is FormStatus.submitted:
+        raise ApplicationServiceError("Submitted applications cannot modify files.", 409)
+
     section = CATEGORY_SECTION_MAP[category]
     original_name, mime_type, size_bytes = _validate_upload(category, upload)
     object_key = build_application_object_key(
@@ -348,6 +352,9 @@ def upload_application_file(
 
 
 def delete_application_file(db: Session, application: Application, file_id: int) -> None:
+    if application.form_status is FormStatus.submitted:
+        raise ApplicationServiceError("Submitted applications cannot modify files.", 409)
+
     file_record = get_application_file_for_application(db, application, file_id)
     if file_record is None:
         raise ApplicationServiceError("Application file was not found.", 404)
@@ -387,7 +394,19 @@ def submit_application(db: Session, application: Application) -> Application:
     submitted_at = utc_now()
     application.submitted_at = submitted_at
     application.case_sent_at = submitted_at
-    updated_application = _commit_and_reload(db, application)
+    try:
+        enqueue_audio_extraction(db, application=application)
+        db.commit()
+    except AudioExtractionServiceError as exc:
+        db.rollback()
+        raise ApplicationServiceError(f"Failed to queue audio extraction: {exc.detail}", 500) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+    updated_application = get_application(db, application.id)
+    if updated_application is None:
+        raise ApplicationServiceError("Application was not found after submit.", 500)
 
     try:
         send_case_notification_for_application(updated_application, current_case)
@@ -506,7 +525,7 @@ def _file_rules(category: ApplicationFileCategory) -> tuple[int, set[str], set[s
         return settings.max_video_upload_bytes, VIDEO_MIME_TYPES, VIDEO_EXTENSIONS
 
     if category is ApplicationFileCategory.id_document:
-        return settings.max_document_upload_bytes, IMAGE_MIME_TYPES, IMAGE_EXTENSIONS
+        return settings.max_document_upload_bytes, DOCUMENT_MIME_TYPES, DOCUMENT_EXTENSIONS
 
     return settings.max_document_upload_bytes, DOCUMENT_MIME_TYPES, DOCUMENT_EXTENSIONS
 

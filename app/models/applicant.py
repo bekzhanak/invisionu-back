@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, Enum as SQLEnum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -81,6 +81,13 @@ class ApplicationFileCategory(str, Enum):
     guardian_income_document = "guardian_income_document"
 
 
+class AudioExtractionStatus(str, Enum):
+    pending = "pending"
+    processing = "processing"
+    completed = "completed"
+    failed = "failed"
+
+
 class Application(Base):
     __tablename__ = "applications"
 
@@ -154,6 +161,11 @@ class Application(Base):
         cascade="all, delete-orphan",
         order_by="CaseAnswer.created_at.desc()",
     )
+    audio_extraction: Mapped["ApplicationAudioExtraction | None"] = relationship(
+        back_populates="application",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
 
     @property
     def full_name(self) -> str:
@@ -184,3 +196,53 @@ class ApplicationFile(Base):
     )
 
     application: Mapped[Application] = relationship(back_populates="files")
+
+
+class ApplicationAudioExtraction(Base):
+    __tablename__ = "application_audio_extractions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    application_id: Mapped[int] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    application_file_id: Mapped[int] = mapped_column(
+        ForeignKey("application_files.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_object_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    audio_object_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    audio_mime_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    audio_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    transcript_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[AudioExtractionStatus] = mapped_column(
+        SQLEnum(AudioExtractionStatus, name="audio_extraction_status_enum", native_enum=False),
+        nullable=False,
+        default=AudioExtractionStatus.pending,
+        index=True,
+    )
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    application: Mapped[Application] = relationship(back_populates="audio_extraction")
+    application_file: Mapped[ApplicationFile] = relationship()

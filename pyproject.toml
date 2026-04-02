@@ -18,6 +18,7 @@ dependencies = [
   "argon2-cffi>=25.1.0",
   "boto3>=1.42.81",
   "python-multipart>=0.0.22",
+  "faster-whisper>=1.2.1,<2.0",
 ]
 
 [tool.setuptools.packages.find]

@@ -13,6 +13,10 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock /app/
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN uv sync --locked --no-install-project --no-dev
 
 COPY app /app/app

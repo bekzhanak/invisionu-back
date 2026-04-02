@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models.applicant import (
     ApplicationFileCategory,
     ApplicationSection,
+    AudioExtractionStatus,
     CertificateType,
     DecisionStatus,
     EnglishExamType,
@@ -110,6 +111,21 @@ class ApplicationFileAccessResponse(BaseModel):
     expires_at: datetime
 
 
+class ApplicationAudioExtractionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    application_file_id: int
+    status: AudioExtractionStatus
+    audio_mime_type: str | None
+    audio_size_bytes: int | None
+    error_message: str | None
+    attempt_count: int
+    queued_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+
+
 class ApplicationSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -145,6 +161,7 @@ class ApplicationDetail(ApplicationSummary):
     case_answered_at: datetime | None
     decision_sent_at: datetime | None
     files: list[ApplicationFileResponse] = Field(default_factory=list)
+    audio_extraction: ApplicationAudioExtractionResponse | None = None
 
 
 class ApplicationListResponse(BaseModel):

@@ -32,6 +32,10 @@ def build_application_object_key(
     return f"applications/{application_id}/{category.value}/{uuid4().hex}{suffix}"
 
 
+def build_application_audio_object_key(*, application_id: int) -> str:
+    return f"applications/{application_id}/presentation_audio/{uuid4().hex}.wav"
+
+
 def upload_object(*, object_key: str, file_obj, content_type: str) -> None:
     try:
         _private_s3_client().upload_fileobj(
@@ -42,6 +46,17 @@ def upload_object(*, object_key: str, file_obj, content_type: str) -> None:
         )
     except (BotoCoreError, ClientError) as exc:
         raise StorageServiceError(f"Failed to upload file to object storage: {exc}") from exc
+
+
+def download_object(*, object_key: str, destination_path: Path) -> None:
+    try:
+        _private_s3_client().download_file(
+            Bucket=settings.s3_bucket_name,
+            Key=object_key,
+            Filename=str(destination_path),
+        )
+    except (BotoCoreError, ClientError) as exc:
+        raise StorageServiceError(f"Failed to download file from object storage: {exc}") from exc
 
 
 def delete_object(*, object_key: str) -> None:
