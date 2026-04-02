@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     audio_extraction_worker_poll_seconds: int = 5
     audio_extraction_processing_timeout_minutes: int = 30
     audio_extraction_max_attempts: int = 3
+    drive_score_base_url: str = "http://192.168.1.100:8082"
+    drive_score_request_timeout_seconds: int = 180
+    drive_score_worker_poll_seconds: int = 5
+    drive_score_processing_timeout_minutes: int = 30
+    drive_score_max_attempts: int = 3
     whisper_model_size: str = "small"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"

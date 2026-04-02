@@ -6,7 +6,7 @@ from app.core.database import get_db
 from app.models.applicant import DecisionStatus, FormStatus, Gender, PipelineStage
 from app.models.user import User, UserRole
 from app.schemas.applicant import (
-    ApplicationDetail,
+    ApplicationAdminDetail,
     ApplicationFileAccessResponse,
     ApplicationFileResponse,
     ApplicationListResponse,
@@ -55,12 +55,12 @@ def read_applications(
     return ApplicationListResponse(items=items, total=total, limit=limit, offset=offset)
 
 
-@router.get("/{application_id}", response_model=ApplicationDetail)
+@router.get("/{application_id}", response_model=ApplicationAdminDetail)
 def read_application(
     application_id: int,
     _: User = Depends(_admissions_user),
     db: Session = Depends(get_db),
-) -> ApplicationDetail:
+) -> ApplicationAdminDetail:
     application = get_application(db, application_id)
     if application is None:
         raise HTTPException(
@@ -70,13 +70,13 @@ def read_application(
     return application
 
 
-@router.post("/{application_id}/decision", response_model=ApplicationDetail)
+@router.post("/{application_id}/decision", response_model=ApplicationAdminDetail)
 def decide_application(
     application_id: int,
     payload: DecisionUpdateRequest,
     _: User = Depends(_admissions_user),
     db: Session = Depends(get_db),
-) -> ApplicationDetail:
+) -> ApplicationAdminDetail:
     application = get_application(db, application_id)
     if application is None:
         raise HTTPException(
@@ -90,12 +90,12 @@ def decide_application(
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
-@router.post("/{application_id}/send-decision", response_model=ApplicationDetail)
+@router.post("/{application_id}/send-decision", response_model=ApplicationAdminDetail)
 def send_application_decision(
     application_id: int,
     _: User = Depends(_admissions_user),
     db: Session = Depends(get_db),
-) -> ApplicationDetail:
+) -> ApplicationAdminDetail:
     application = get_application(db, application_id)
     if application is None:
         raise HTTPException(

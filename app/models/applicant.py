@@ -11,7 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
-    from app.models.case import CaseAnswer
+    from app.models.case import CaseAnswer, CaseAnswerEvaluation
     from app.models.user import User
 
 
@@ -170,6 +170,22 @@ class Application(Base):
     @property
     def full_name(self) -> str:
         return " ".join(part for part in [self.last_name, self.first_name] if part)
+
+    @property
+    def current_case_answer(self) -> "CaseAnswer | None":
+        for answer in self.case_answers:
+            if answer.submitted_at is not None:
+                return answer
+        if self.case_answers:
+            return self.case_answers[0]
+        return None
+
+    @property
+    def current_case_evaluation(self) -> "CaseAnswerEvaluation | None":
+        current_case_answer = self.current_case_answer
+        if current_case_answer is None:
+            return None
+        return current_case_answer.evaluation
 
 
 class ApplicationFile(Base):

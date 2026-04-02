@@ -42,6 +42,11 @@ services:
       AUDIO_EXTRACTION_WORKER_POLL_SECONDS: ${AUDIO_EXTRACTION_WORKER_POLL_SECONDS:-5}
       AUDIO_EXTRACTION_PROCESSING_TIMEOUT_MINUTES: ${AUDIO_EXTRACTION_PROCESSING_TIMEOUT_MINUTES:-30}
       AUDIO_EXTRACTION_MAX_ATTEMPTS: ${AUDIO_EXTRACTION_MAX_ATTEMPTS:-3}
+      DRIVE_SCORE_BASE_URL: ${DRIVE_SCORE_BASE_URL:-http://192.168.1.100:8082}
+      DRIVE_SCORE_REQUEST_TIMEOUT_SECONDS: ${DRIVE_SCORE_REQUEST_TIMEOUT_SECONDS:-180}
+      DRIVE_SCORE_WORKER_POLL_SECONDS: ${DRIVE_SCORE_WORKER_POLL_SECONDS:-5}
+      DRIVE_SCORE_PROCESSING_TIMEOUT_MINUTES: ${DRIVE_SCORE_PROCESSING_TIMEOUT_MINUTES:-30}
+      DRIVE_SCORE_MAX_ATTEMPTS: ${DRIVE_SCORE_MAX_ATTEMPTS:-3}
       WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-small}
       WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
       WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
@@ -105,6 +110,25 @@ services:
     volumes:
       - .:/app
       - whisper_cache:/cache/faster-whisper
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  drive_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: invisionu_drive_worker
+    command: uv run python -m app.workers.drive_score_worker
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/invisionu
+      DRIVE_SCORE_BASE_URL: ${DRIVE_SCORE_BASE_URL:-http://192.168.1.100:8082}
+      DRIVE_SCORE_REQUEST_TIMEOUT_SECONDS: ${DRIVE_SCORE_REQUEST_TIMEOUT_SECONDS:-180}
+      DRIVE_SCORE_WORKER_POLL_SECONDS: ${DRIVE_SCORE_WORKER_POLL_SECONDS:-5}
+      DRIVE_SCORE_PROCESSING_TIMEOUT_MINUTES: ${DRIVE_SCORE_PROCESSING_TIMEOUT_MINUTES:-30}
+      DRIVE_SCORE_MAX_ATTEMPTS: ${DRIVE_SCORE_MAX_ATTEMPTS:-3}
+    volumes:
+      - .:/app
     depends_on:
       migrate:
         condition: service_completed_successfully

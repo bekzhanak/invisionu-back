@@ -17,6 +17,7 @@ from app.schemas.case import (
     CaseQuestionResponse,
     build_expires_at,
 )
+from app.services.drive_score_service import enqueue_case_answer_evaluation
 from app.services.email_service import EmailServiceError, send_email
 
 logger = logging.getLogger(__name__)
@@ -135,6 +136,7 @@ def submit_case_answer(db: Session, application: Application, payload: CaseAnswe
     answer.submitted_at = now
     application.pipeline_stage = PipelineStage.case_answered
     application.case_answered_at = now
+    enqueue_case_answer_evaluation(db, application=application, case_answer=answer)
     db.commit()
     db.refresh(answer)
     return CandidateCaseResponse(

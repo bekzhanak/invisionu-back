@@ -21,6 +21,7 @@ from app.models.applicant import (
     Gender,
     PipelineStage,
 )
+from app.models.case import CaseAnswer
 from app.models.user import User
 from app.schemas.applicant import (
     AddressSectionPayload,
@@ -175,7 +176,11 @@ def list_applications(
 def get_application(db: Session, application_id: int) -> Application | None:
     statement = (
         select(Application)
-        .options(selectinload(Application.files), selectinload(Application.audio_extraction))
+        .options(
+            selectinload(Application.files),
+            selectinload(Application.audio_extraction),
+            selectinload(Application.case_answers).selectinload(CaseAnswer.evaluation),
+        )
         .where(Application.id == application_id)
     )
     return db.scalar(statement)
@@ -219,7 +224,11 @@ def get_application_file_download(
 def get_or_create_application_for_user(db: Session, user: User) -> Application:
     statement = (
         select(Application)
-        .options(selectinload(Application.files), selectinload(Application.audio_extraction))
+        .options(
+            selectinload(Application.files),
+            selectinload(Application.audio_extraction),
+            selectinload(Application.case_answers).selectinload(CaseAnswer.evaluation),
+        )
         .where(Application.user_id == user.id)
     )
     application = db.scalar(statement)

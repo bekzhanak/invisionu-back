@@ -17,6 +17,7 @@ from app.models.applicant import (
     IdentityDocumentType,
     PipelineStage,
 )
+from app.models.case import CaseAnswerEvaluationStatus
 
 
 class ParentContact(BaseModel):
@@ -126,6 +127,38 @@ class ApplicationAudioExtractionResponse(BaseModel):
     completed_at: datetime | None
 
 
+class ApplicationCaseEvaluationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    case_answer_id: int
+    provider: str
+    status: CaseAnswerEvaluationStatus
+    candidate_id: str | None
+    candidate_name: str | None
+    disciplined_resilience: float | None
+    responsible_innovation: float | None
+    insightful_vision: float | None
+    values_driven_leadership: float | None
+    entrepreneurial_execution: float | None
+    composite: float | None
+    tier: str | None
+    authenticity_score: float | None
+    growth_score: float | None
+    is_hidden_talent: bool | None
+    form_features: dict[str, Any] | None
+    shap_explanation: dict[str, Any] | None
+    response_payload: dict[str, Any] | None
+    processing_time_ms: int | None
+    error_message: str | None
+    attempt_count: int
+    queued_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
 class ApplicationSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -162,6 +195,10 @@ class ApplicationDetail(ApplicationSummary):
     decision_sent_at: datetime | None
     files: list[ApplicationFileResponse] = Field(default_factory=list)
     audio_extraction: ApplicationAudioExtractionResponse | None = None
+
+
+class ApplicationAdminDetail(ApplicationDetail):
+    current_case_evaluation: ApplicationCaseEvaluationResponse | None = None
 
 
 class ApplicationListResponse(BaseModel):
