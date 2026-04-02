@@ -1,25 +1,17 @@
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
-from sqlalchemy import inspect
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
 from app.core.config import settings
-from app.core.database import SessionLocal, engine
-from app.models import Applicant
-from app.seed.loader import seed_applicants
 
-
-@asynccontextmanager
-async def lifespan(_: FastAPI):
-    if settings.seed_on_startup and inspect(engine).has_table(Applicant.__tablename__):
-        with SessionLocal() as session:
-            seed_applicants(session, settings.seed_file)
-
-    yield
-
-
-app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app = FastAPI(title=settings.app_name)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_allow_origins,
+    allow_methods=settings.cors_allow_methods,
+    allow_headers=settings.cors_allow_headers,
+    allow_credentials=settings.cors_allow_credentials,
+)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 

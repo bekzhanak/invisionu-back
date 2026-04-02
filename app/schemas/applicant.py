@@ -3,59 +3,163 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.applicant import (
-    ApplicationStatus,
+    ApplicationFileCategory,
+    ApplicationSection,
     CertificateType,
+    DecisionStatus,
     EnglishExamType,
+    FormStatus,
     Gender,
     IdentityDocumentType,
+    PipelineStage,
 )
 
 
-class ApplicantDetail(BaseModel):
+class ParentContact(BaseModel):
+    last_name: str | None = Field(default=None, max_length=100)
+    first_name: str | None = Field(default=None, max_length=100)
+    patronymic: str | None = Field(default=None, max_length=100)
+    mobile_phone: str | None = Field(default=None, max_length=30)
+
+
+class ProfileSectionPayload(BaseModel):
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    patronymic: str | None = Field(default=None, max_length=100)
+    date_of_birth: date
+    gender: Gender
+
+
+class IdentitySectionPayload(BaseModel):
+    citizenship: str = Field(min_length=1, max_length=100)
+    iin: str = Field(min_length=1, max_length=20)
+    identity_document_type: IdentityDocumentType
+    document_no: str = Field(min_length=1, max_length=50)
+    authority: str = Field(min_length=1, max_length=255)
+    date_of_issue: date
+
+
+class FamilySectionPayload(BaseModel):
+    father: ParentContact | None = None
+    mother: ParentContact | None = None
+    guardian: ParentContact | None = None
+
+
+class AddressSectionPayload(BaseModel):
+    country: str = Field(min_length=1, max_length=100)
+    region: str = Field(min_length=1, max_length=100)
+    city: str = Field(min_length=1, max_length=100)
+    street: str = Field(min_length=1, max_length=150)
+    house: str = Field(min_length=1, max_length=20)
+    apartment: str | None = Field(default=None, max_length=20)
+
+
+class ContactsSectionPayload(BaseModel):
+    mobile_phone: str = Field(min_length=1, max_length=30)
+    instagram_handle: str | None = Field(default=None, max_length=100)
+    telegram_handle: str | None = Field(default=None, max_length=100)
+    whatsapp_number: str | None = Field(default=None, max_length=30)
+
+
+class EducationSectionPayload(BaseModel):
+    presentation_link: str | None = Field(default=None, max_length=500)
+    english_exam_type: EnglishExamType
+    certificate_type: CertificateType
+
+
+class QuestionnaireSectionPayload(BaseModel):
+    answers: dict[str, Any] = Field(default_factory=dict)
+
+
+class SocialSupportSectionPayload(BaseModel):
+    has_social_status_certificate: bool = False
+    additional_information: str | None = Field(default=None, max_length=2000)
+
+
+class ConsentsSectionPayload(BaseModel):
+    privacy_policy_accepted: bool
+    age_confirmation_accepted: bool
+
+    @field_validator("privacy_policy_accepted", "age_confirmation_accepted")
+    @classmethod
+    def validate_acceptance(cls, value: bool) -> bool:
+        if value is not True:
+            raise ValueError("This consent must be accepted.")
+        return value
+
+
+class ApplicationFileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    first_name: str
-    last_name: str
-    patronymic: str | None
+    section: ApplicationSection
+    category: ApplicationFileCategory
+    object_key: str
+    original_name: str
+    mime_type: str
+    size_bytes: int
+    created_at: datetime
+
+
+class ApplicationFileAccessResponse(BaseModel):
+    file: ApplicationFileResponse
+    download_url: str
+    expires_at: datetime
+
+
+class ApplicationSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    first_name: str | None
+    last_name: str | None
     full_name: str
-    date_of_birth: date
-    gender: Gender
-    citizenship: str
-    iin: str
-    identity_document_type: IdentityDocumentType
-    document_no: str
-    authority: str
-    date_of_issue: date
-    id_document_file_url: str
-    address_country: str
-    address_region: str
-    address_city: str
-    address_street: str
-    address_house: str
-    address_apartment: str | None
-    mobile_phone: str
-    instagram_handle: str | None
-    telegram_handle: str | None
-    whatsapp_number: str | None
-    presentation_link: str
-    english_exam_type: EnglishExamType
-    english_results_file_url: str
-    certificate_type: CertificateType
-    certificate_file_url: str
-    parent_details: dict[str, Any] | None
-    additional_documents_urls: list[str] | None
-    personality_test_answers: dict[str, Any]
-    application_status: ApplicationStatus
+    iin: str | None
+    mobile_phone: str | None
+    city: str | None
+    gender: Gender | None
+    form_status: FormStatus
+    pipeline_stage: PipelineStage
+    decision_status: DecisionStatus
+    submitted_at: datetime | None
     created_at: datetime
     updated_at: datetime
 
 
-class ApplicantListResponse(BaseModel):
-    items: list[ApplicantDetail]
+class ApplicationDetail(ApplicationSummary):
+    current_section: ApplicationSection | None
+    profile_data: ProfileSectionPayload | None
+    identity_data: IdentitySectionPayload | None
+    family_data: FamilySectionPayload | None
+    address_data: AddressSectionPayload | None
+    contacts_data: ContactsSectionPayload | None
+    education_data: EducationSectionPayload | None
+    questionnaire_data: QuestionnaireSectionPayload | None
+    social_support_data: SocialSupportSectionPayload | None
+    consents_data: ConsentsSectionPayload | None
+    case_sent_at: datetime | None
+    case_answered_at: datetime | None
+    decision_sent_at: datetime | None
+    files: list[ApplicationFileResponse] = Field(default_factory=list)
+
+
+class ApplicationListResponse(BaseModel):
+    items: list[ApplicationSummary]
     total: int
     limit: int
     offset: int
+
+
+class DecisionUpdateRequest(BaseModel):
+    decision_status: DecisionStatus
+
+    @field_validator("decision_status")
+    @classmethod
+    def validate_decision_status(cls, value: DecisionStatus) -> DecisionStatus:
+        if value is DecisionStatus.pending:
+            raise ValueError("Decision status must be a final committee outcome.")
+        return value

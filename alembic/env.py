@@ -13,7 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from app.core.config import settings
 from app.core.database import Base
-from app.models import Applicant, RefreshToken, User
+from app.models import Application, ApplicationFile, CaseAnswer, CaseQuestion, RefreshToken, User
 
 config = context.config
 

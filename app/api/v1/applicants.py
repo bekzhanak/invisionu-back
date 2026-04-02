@@ -1,42 +1,135 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.api.deps.auth import require_role
 from app.core.database import get_db
-from app.models.applicant import ApplicationStatus, Gender
-from app.schemas.applicant import ApplicantDetail, ApplicantListResponse
-from app.services.applicant_service import get_applicant, list_applicants
+from app.models.applicant import DecisionStatus, FormStatus, Gender, PipelineStage
+from app.models.user import User, UserRole
+from app.schemas.applicant import (
+    ApplicationDetail,
+    ApplicationFileAccessResponse,
+    ApplicationFileResponse,
+    ApplicationListResponse,
+    DecisionUpdateRequest,
+)
+from app.services.applicant_service import (
+    ApplicationServiceError,
+    get_application,
+    get_application_file_download,
+    list_applications,
+    mark_decision_sent,
+    update_decision_status,
+)
 
 router = APIRouter()
 
 
-@router.get("", response_model=ApplicantListResponse)
-def read_applicants(
+def _admissions_user(current_user: User = Depends(require_role(UserRole.admissions))) -> User:
+    return current_user
+
+
+@router.get("", response_model=ApplicationListResponse)
+def read_applications(
     search: str | None = Query(default=None, description="Search by name, IIN, or phone"),
-    application_status: ApplicationStatus | None = Query(default=None, alias="status"),
+    form_status: FormStatus | None = Query(default=None, alias="formStatus"),
+    pipeline_stage: PipelineStage | None = Query(default=None, alias="pipelineStage"),
+    decision_status: DecisionStatus | None = Query(default=None, alias="decisionStatus"),
     city: str | None = Query(default=None),
     gender: Gender | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    _: User = Depends(_admissions_user),
     db: Session = Depends(get_db),
-) -> ApplicantListResponse:
-    items, total = list_applicants(
+) -> ApplicationListResponse:
+    items, total = list_applications(
         db=db,
         search=search,
-        application_status=application_status,
+        form_status=form_status,
+        pipeline_stage=pipeline_stage,
+        decision_status=decision_status,
         city=city,
         gender=gender,
         limit=limit,
         offset=offset,
     )
-    return ApplicantListResponse(items=items, total=total, limit=limit, offset=offset)
+    return ApplicationListResponse(items=items, total=total, limit=limit, offset=offset)
 
 
-@router.get("/{applicant_id}", response_model=ApplicantDetail)
-def read_applicant(applicant_id: int, db: Session = Depends(get_db)) -> ApplicantDetail:
-    applicant = get_applicant(db, applicant_id)
-    if applicant is None:
+@router.get("/{application_id}", response_model=ApplicationDetail)
+def read_application(
+    application_id: int,
+    _: User = Depends(_admissions_user),
+    db: Session = Depends(get_db),
+) -> ApplicationDetail:
+    application = get_application(db, application_id)
+    if application is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Applicant {applicant_id} was not found.",
+            detail=f"Application {application_id} was not found.",
         )
-    return applicant
+    return application
+
+
+@router.post("/{application_id}/decision", response_model=ApplicationDetail)
+def decide_application(
+    application_id: int,
+    payload: DecisionUpdateRequest,
+    _: User = Depends(_admissions_user),
+    db: Session = Depends(get_db),
+) -> ApplicationDetail:
+    application = get_application(db, application_id)
+    if application is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application {application_id} was not found.",
+        )
+
+    try:
+        return update_decision_status(db, application=application, decision_status=payload.decision_status)
+    except ApplicationServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.post("/{application_id}/send-decision", response_model=ApplicationDetail)
+def send_application_decision(
+    application_id: int,
+    _: User = Depends(_admissions_user),
+    db: Session = Depends(get_db),
+) -> ApplicationDetail:
+    application = get_application(db, application_id)
+    if application is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application {application_id} was not found.",
+        )
+
+    try:
+        return mark_decision_sent(db, application=application)
+    except ApplicationServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.get("/{application_id}/files/{file_id}/download", response_model=ApplicationFileAccessResponse)
+def read_application_file_download(
+    application_id: int,
+    file_id: int,
+    _: User = Depends(_admissions_user),
+    db: Session = Depends(get_db),
+) -> ApplicationFileAccessResponse:
+    application = get_application(db, application_id)
+    if application is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application {application_id} was not found.",
+        )
+
+    try:
+        file_record, download_url, expires_at = get_application_file_download(db, application=application, file_id=file_id)
+    except ApplicationServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    return ApplicationFileAccessResponse(
+        file=ApplicationFileResponse.model_validate(file_record),
+        download_url=download_url,
+        expires_at=expires_at,
+    )
