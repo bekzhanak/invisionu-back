@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     audio_extraction_worker_poll_seconds: int = 5
     audio_extraction_processing_timeout_minutes: int = 30
     audio_extraction_max_attempts: int = 3
+    drive_evaluator_base_url: str = "http://192.168.1.101:8000/"
+    drive_evaluation_request_timeout_seconds: int = 180
+    drive_evaluation_processing_timeout_minutes: int = 30
+    drive_evaluation_max_attempts: int = 3
     drive_score_base_url: str = "http://192.168.1.100:8082"
     drive_score_request_timeout_seconds: int = 180
     drive_score_worker_poll_seconds: int = 5

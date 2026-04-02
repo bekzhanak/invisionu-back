@@ -7,19 +7,24 @@ from app.models.applicant import DecisionStatus, FormStatus, Gender, PipelineSta
 from app.models.user import User, UserRole
 from app.schemas.applicant import (
     ApplicationAdminDetail,
+    ApplicationAssessmentResponse,
     ApplicationFileAccessResponse,
     ApplicationFileResponse,
     ApplicationListResponse,
     DecisionUpdateRequest,
 )
+from app.schemas.case import CandidateCaseResponse
 from app.services.applicant_service import (
     ApplicationServiceError,
+    build_application_admin_summary,
+    build_application_assessment,
     get_application,
     get_application_file_download,
     list_applications,
     mark_decision_sent,
     update_decision_status,
 )
+from app.services.case_service import CaseServiceError, get_application_case_response
 
 router = APIRouter()
 
@@ -52,7 +57,12 @@ def read_applications(
         limit=limit,
         offset=offset,
     )
-    return ApplicationListResponse(items=items, total=total, limit=limit, offset=offset)
+    return ApplicationListResponse(
+        items=[build_application_admin_summary(application) for application in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/{application_id}", response_model=ApplicationAdminDetail)
@@ -68,6 +78,40 @@ def read_application(
             detail=f"Application {application_id} was not found.",
         )
     return application
+
+
+@router.get("/{application_id}/assessment", response_model=ApplicationAssessmentResponse)
+def read_application_assessment(
+    application_id: int,
+    _: User = Depends(_admissions_user),
+    db: Session = Depends(get_db),
+) -> ApplicationAssessmentResponse:
+    application = get_application(db, application_id)
+    if application is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application {application_id} was not found.",
+        )
+    return build_application_assessment(application)
+
+
+@router.get("/{application_id}/case", response_model=CandidateCaseResponse)
+def read_application_case(
+    application_id: int,
+    _: User = Depends(_admissions_user),
+    db: Session = Depends(get_db),
+) -> CandidateCaseResponse:
+    application = get_application(db, application_id)
+    if application is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application {application_id} was not found.",
+        )
+
+    try:
+        return get_application_case_response(db, application)
+    except CaseServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.post("/{application_id}/decision", response_model=ApplicationAdminDetail)

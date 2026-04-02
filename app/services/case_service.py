@@ -67,6 +67,20 @@ def get_candidate_case_response(db: Session, application: Application) -> Candid
     )
 
 
+def get_application_case_response(db: Session, application: Application) -> CandidateCaseResponse:
+    answer = application.current_case_answer
+    case_question = answer.case_question if answer is not None else get_current_case_question(db)
+    if case_question is None:
+        raise CaseServiceError("No case question has been created yet.", 404)
+
+    return CandidateCaseResponse(
+        case_question=CaseQuestionResponse.model_validate(case_question),
+        answer=CaseAnswerResponse.model_validate(answer) if answer else None,
+        duration_minutes=settings.case_duration_minutes,
+        expires_at=build_expires_at(answer.started_at if answer else None, settings.case_duration_minutes),
+    )
+
+
 def start_case_for_application(db: Session, application: Application) -> CandidateCaseResponse:
     case_question = get_current_case_question(db)
     if case_question is None:

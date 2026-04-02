@@ -452,6 +452,43 @@ Query params:
 
 Returns full application detail, including section payloads and file metadata.
 
+### `GET /api/applications/{application_id}/case`
+
+Returns the case question tied to that application and the saved/submitted answer if one exists.
+
+Response shape matches `GET /api/candidate/case`:
+
+```json
+{
+  "case_question": {
+    "id": 1,
+    "title": "Community Impact Case",
+    "prompt": "Explain how you would solve...",
+    "created_at": "...",
+    "updated_at": "..."
+  },
+  "answer": {
+    "id": 10,
+    "case_question_id": 1,
+    "application_id": 3,
+    "answer_payload": {
+      "text": "..."
+    },
+    "started_at": "...",
+    "submitted_at": "...",
+    "created_at": "...",
+    "updated_at": "..."
+  },
+  "duration_minutes": 30,
+  "expires_at": "..."
+}
+```
+
+Behavior:
+
+- if the application already has a case answer, backend returns that answer and its original case question
+- if the application has not started a case yet, backend falls back to the current global case and returns `answer: null`
+
 ### `POST /api/applications/{application_id}/decision`
 
 Payload:

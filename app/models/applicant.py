@@ -88,6 +88,13 @@ class AudioExtractionStatus(str, Enum):
     failed = "failed"
 
 
+class ApplicationDriveEvaluationStatus(str, Enum):
+    pending = "pending"
+    processing = "processing"
+    completed = "completed"
+    failed = "failed"
+
+
 class Application(Base):
     __tablename__ = "applications"
 
@@ -162,6 +169,11 @@ class Application(Base):
         order_by="CaseAnswer.created_at.desc()",
     )
     audio_extraction: Mapped["ApplicationAudioExtraction | None"] = relationship(
+        back_populates="application",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+    presentation_evaluation: Mapped["ApplicationDriveEvaluation | None"] = relationship(
         back_populates="application",
         cascade="all, delete-orphan",
         uselist=False,
@@ -262,3 +274,63 @@ class ApplicationAudioExtraction(Base):
 
     application: Mapped[Application] = relationship(back_populates="audio_extraction")
     application_file: Mapped[ApplicationFile] = relationship()
+    presentation_evaluation: Mapped["ApplicationDriveEvaluation | None"] = relationship(
+        back_populates="audio_extraction",
+        uselist=False,
+    )
+
+
+class ApplicationDriveEvaluation(Base):
+    __tablename__ = "application_drive_evaluations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    application_id: Mapped[int] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    audio_extraction_id: Mapped[int] = mapped_column(
+        ForeignKey("application_audio_extractions.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(String(100), nullable=False, default="drive-evaluator")
+    status: Mapped[ApplicationDriveEvaluationStatus] = mapped_column(
+        SQLEnum(
+            ApplicationDriveEvaluationStatus,
+            name="application_drive_evaluation_status_enum",
+            native_enum=False,
+        ),
+        nullable=False,
+        default=ApplicationDriveEvaluationStatus.pending,
+        index=True,
+    )
+    request_payload: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    summary_payload: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    results_payload: Mapped[list[object] | None] = mapped_column(JSONB, nullable=True)
+    response_payload: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    application: Mapped[Application] = relationship(back_populates="presentation_evaluation")
+    audio_extraction: Mapped[ApplicationAudioExtraction] = relationship(back_populates="presentation_evaluation")

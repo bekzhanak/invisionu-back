@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.applicant import (
     ApplicationFileCategory,
+    ApplicationDriveEvaluationStatus,
     ApplicationSection,
     AudioExtractionStatus,
     CertificateType,
@@ -18,6 +20,19 @@ from app.models.applicant import (
     PipelineStage,
 )
 from app.models.case import CaseAnswerEvaluationStatus
+
+
+class AssessmentStatus(str, Enum):
+    not_started = "not_started"
+    pending = "pending"
+    processing = "processing"
+    completed = "completed"
+    failed = "failed"
+
+
+class PresentationAssessmentStage(str, Enum):
+    audio_extraction = "audio_extraction"
+    evaluation = "evaluation"
 
 
 class ParentContact(BaseModel):
@@ -159,6 +174,66 @@ class ApplicationCaseEvaluationResponse(BaseModel):
     updated_at: datetime
 
 
+class ApplicationDriveEvaluationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    audio_extraction_id: int
+    provider: str
+    status: ApplicationDriveEvaluationStatus
+    request_payload: dict[str, Any] | None
+    summary_payload: dict[str, Any] | None
+    results_payload: list[Any] | None
+    response_payload: dict[str, Any] | None
+    error_message: str | None
+    attempt_count: int
+    queued_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ApplicationAssessmentPreview(BaseModel):
+    overall_status: AssessmentStatus
+    case_answer_status: AssessmentStatus
+    case_answer_composite: float | None = None
+    case_answer_tier: str | None = None
+    presentation_status: AssessmentStatus
+    presentation_stage: PresentationAssessmentStage | None = None
+    presentation_summary: dict[str, Any] | None = None
+
+
+class ApplicationCaseAssessmentResponse(BaseModel):
+    status: AssessmentStatus
+    error_message: str | None = None
+    attempt_count: int | None = None
+    queued_at: datetime | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    response_payload: dict[str, Any] | None = None
+
+
+class ApplicationPresentationAssessmentResponse(BaseModel):
+    status: AssessmentStatus
+    stage: PresentationAssessmentStage | None = None
+    audio_extraction_status: AudioExtractionStatus | None = None
+    evaluation_status: ApplicationDriveEvaluationStatus | None = None
+    error_message: str | None = None
+    attempt_count: int | None = None
+    queued_at: datetime | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    response_payload: dict[str, Any] | None = None
+
+
+class ApplicationAssessmentResponse(BaseModel):
+    application_id: int
+    overall_status: AssessmentStatus
+    case_answer: ApplicationCaseAssessmentResponse
+    presentation: ApplicationPresentationAssessmentResponse
+
+
 class ApplicationSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -177,6 +252,10 @@ class ApplicationSummary(BaseModel):
     submitted_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class ApplicationAdminSummary(ApplicationSummary):
+    assessment_preview: ApplicationAssessmentPreview | None = None
 
 
 class ApplicationDetail(ApplicationSummary):
@@ -199,10 +278,11 @@ class ApplicationDetail(ApplicationSummary):
 
 class ApplicationAdminDetail(ApplicationDetail):
     current_case_evaluation: ApplicationCaseEvaluationResponse | None = None
+    presentation_evaluation: ApplicationDriveEvaluationResponse | None = None
 
 
 class ApplicationListResponse(BaseModel):
-    items: list[ApplicationSummary]
+    items: list[ApplicationAdminSummary]
     total: int
     limit: int
     offset: int

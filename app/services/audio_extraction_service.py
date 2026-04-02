@@ -27,6 +27,7 @@ from app.services.storage_service import (
     download_object,
     upload_object,
 )
+from app.services.presentation_evaluation_service import enqueue_application_drive_evaluation
 from app.services.transcription_service import transcribe_audio
 
 logger = logging.getLogger(__name__)
@@ -199,6 +200,7 @@ def mark_audio_extraction_completed(
     extraction.status = AudioExtractionStatus.completed
     extraction.error_message = None
     extraction.completed_at = utc_now()
+    enqueue_application_drive_evaluation(db, extraction=extraction)
     db.commit()
 
 

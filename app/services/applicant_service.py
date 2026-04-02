@@ -4,6 +4,7 @@ import logging
 import mimetypes
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import UploadFile
 from sqlalchemy import func, or_, select
@@ -13,23 +14,33 @@ from app.core.config import settings
 from app.core.security import utc_now
 from app.models.applicant import (
     Application,
+    ApplicationAudioExtraction,
+    ApplicationDriveEvaluation,
     ApplicationFile,
     ApplicationFileCategory,
     ApplicationSection,
+    AudioExtractionStatus,
     DecisionStatus,
     FormStatus,
     Gender,
     PipelineStage,
 )
-from app.models.case import CaseAnswer
+from app.models.case import CaseAnswer, CaseAnswerEvaluation
 from app.models.user import User
 from app.schemas.applicant import (
     AddressSectionPayload,
+    ApplicationAdminSummary,
+    ApplicationAssessmentPreview,
+    ApplicationAssessmentResponse,
+    ApplicationCaseAssessmentResponse,
+    ApplicationPresentationAssessmentResponse,
+    AssessmentStatus,
     ConsentsSectionPayload,
     ContactsSectionPayload,
     EducationSectionPayload,
     FamilySectionPayload,
     IdentitySectionPayload,
+    PresentationAssessmentStage,
     ProfileSectionPayload,
     QuestionnaireSectionPayload,
     SocialSupportSectionPayload,
@@ -117,6 +128,14 @@ SINGLE_FILE_CATEGORIES = REQUIRED_FILE_CATEGORIES | {
     ApplicationFileCategory.guardian_income_document,
 }
 
+ASSESSMENT_STATUS_PRIORITY = {
+    AssessmentStatus.not_started: 0,
+    AssessmentStatus.completed: 1,
+    AssessmentStatus.pending: 2,
+    AssessmentStatus.processing: 3,
+    AssessmentStatus.failed: 4,
+}
+
 
 def list_applications(
     db: Session,
@@ -159,7 +178,23 @@ def list_applications(
 
     list_stmt = (
         select(Application)
-        .options(selectinload(Application.files))
+        .options(
+            selectinload(Application.audio_extraction).load_only(
+                ApplicationAudioExtraction.status,
+            ),
+            selectinload(Application.presentation_evaluation).load_only(
+                ApplicationDriveEvaluation.status,
+                ApplicationDriveEvaluation.summary_payload,
+            ),
+            selectinload(Application.case_answers)
+            .load_only(CaseAnswer.submitted_at)
+            .selectinload(CaseAnswer.evaluation)
+            .load_only(
+                CaseAnswerEvaluation.status,
+                CaseAnswerEvaluation.composite,
+                CaseAnswerEvaluation.tier,
+            ),
+        )
         .order_by(Application.updated_at.desc(), Application.id.desc())
     )
     count_stmt = select(func.count()).select_from(Application)
@@ -179,6 +214,8 @@ def get_application(db: Session, application_id: int) -> Application | None:
         .options(
             selectinload(Application.files),
             selectinload(Application.audio_extraction),
+            selectinload(Application.presentation_evaluation),
+            selectinload(Application.case_answers).selectinload(CaseAnswer.case_question),
             selectinload(Application.case_answers).selectinload(CaseAnswer.evaluation),
         )
         .where(Application.id == application_id)
@@ -227,6 +264,7 @@ def get_or_create_application_for_user(db: Session, user: User) -> Application:
         .options(
             selectinload(Application.files),
             selectinload(Application.audio_extraction),
+            selectinload(Application.presentation_evaluation),
             selectinload(Application.case_answers).selectinload(CaseAnswer.evaluation),
         )
         .where(Application.user_id == user.id)
@@ -239,6 +277,155 @@ def get_or_create_application_for_user(db: Session, user: User) -> Application:
     db.add(application)
     db.commit()
     return get_application(db, application.id) or application
+
+
+def build_application_admin_summary(application: Application) -> ApplicationAdminSummary:
+    return ApplicationAdminSummary.model_validate(application).model_copy(
+        update={"assessment_preview": build_application_assessment_preview(application)}
+    )
+
+
+def build_application_assessment_preview(application: Application) -> ApplicationAssessmentPreview:
+    case_evaluation = application.current_case_evaluation
+    case_status = _assessment_status_from_job(case_evaluation.status if case_evaluation is not None else None)
+    presentation = _presentation_assessment_state(
+        application.audio_extraction,
+        application.presentation_evaluation,
+    )
+
+    return ApplicationAssessmentPreview(
+        overall_status=_combine_assessment_statuses(case_status, presentation["status"]),
+        case_answer_status=case_status,
+        case_answer_composite=case_evaluation.composite if case_evaluation is not None else None,
+        case_answer_tier=case_evaluation.tier if case_evaluation is not None else None,
+        presentation_status=presentation["status"],
+        presentation_stage=presentation["stage"],
+        presentation_summary=_presentation_summary_payload(application.presentation_evaluation),
+    )
+
+
+def build_application_assessment(application: Application) -> ApplicationAssessmentResponse:
+    case_answer = _build_case_assessment_response(application)
+    presentation = _build_presentation_assessment_response(application)
+
+    return ApplicationAssessmentResponse(
+        application_id=application.id,
+        overall_status=_combine_assessment_statuses(case_answer.status, presentation.status),
+        case_answer=case_answer,
+        presentation=presentation,
+    )
+
+
+def _build_case_assessment_response(application: Application) -> ApplicationCaseAssessmentResponse:
+    evaluation = application.current_case_evaluation
+    if evaluation is None:
+        return ApplicationCaseAssessmentResponse(status=AssessmentStatus.not_started)
+
+    return ApplicationCaseAssessmentResponse(
+        status=_assessment_status_from_job(evaluation.status),
+        error_message=evaluation.error_message,
+        attempt_count=evaluation.attempt_count,
+        queued_at=evaluation.queued_at,
+        started_at=evaluation.started_at,
+        completed_at=evaluation.completed_at,
+        response_payload=_response_payload_dict(evaluation.response_payload),
+    )
+
+
+def _build_presentation_assessment_response(application: Application) -> ApplicationPresentationAssessmentResponse:
+    presentation = _presentation_assessment_state(
+        application.audio_extraction,
+        application.presentation_evaluation,
+    )
+
+    return ApplicationPresentationAssessmentResponse(
+        status=presentation["status"],
+        stage=presentation["stage"],
+        audio_extraction_status=application.audio_extraction.status if application.audio_extraction is not None else None,
+        evaluation_status=(
+            application.presentation_evaluation.status if application.presentation_evaluation is not None else None
+        ),
+        error_message=presentation["error_message"],
+        attempt_count=presentation["attempt_count"],
+        queued_at=presentation["queued_at"],
+        started_at=presentation["started_at"],
+        completed_at=presentation["completed_at"],
+        response_payload=_response_payload_dict(
+            application.presentation_evaluation.response_payload if application.presentation_evaluation is not None else None
+        ),
+    )
+
+
+def _presentation_assessment_state(
+    extraction: ApplicationAudioExtraction | None,
+    evaluation: ApplicationDriveEvaluation | None,
+) -> dict[str, Any]:
+    if extraction is None and evaluation is None:
+        return {
+            "status": AssessmentStatus.not_started,
+            "stage": None,
+            "error_message": None,
+            "attempt_count": None,
+            "queued_at": None,
+            "started_at": None,
+            "completed_at": None,
+        }
+
+    if extraction is not None and extraction.status is not AudioExtractionStatus.completed:
+        return {
+            "status": _assessment_status_from_job(extraction.status),
+            "stage": PresentationAssessmentStage.audio_extraction,
+            "error_message": extraction.error_message,
+            "attempt_count": extraction.attempt_count,
+            "queued_at": extraction.queued_at,
+            "started_at": extraction.started_at,
+            "completed_at": extraction.completed_at,
+        }
+
+    if evaluation is None:
+        return {
+            "status": AssessmentStatus.not_started,
+            "stage": PresentationAssessmentStage.evaluation,
+            "error_message": None,
+            "attempt_count": None,
+            "queued_at": None,
+            "started_at": None,
+            "completed_at": None,
+        }
+
+    return {
+        "status": _assessment_status_from_job(evaluation.status),
+        "stage": PresentationAssessmentStage.evaluation,
+        "error_message": evaluation.error_message,
+        "attempt_count": evaluation.attempt_count,
+        "queued_at": evaluation.queued_at,
+        "started_at": evaluation.started_at,
+        "completed_at": evaluation.completed_at,
+    }
+
+
+def _presentation_summary_payload(evaluation: ApplicationDriveEvaluation | None) -> dict[str, Any] | None:
+    if evaluation is None or not isinstance(evaluation.summary_payload, dict):
+        return None
+    return evaluation.summary_payload
+
+
+def _combine_assessment_statuses(*statuses: AssessmentStatus) -> AssessmentStatus:
+    return max(statuses, key=ASSESSMENT_STATUS_PRIORITY.__getitem__)
+
+
+def _assessment_status_from_job(status: object | None) -> AssessmentStatus:
+    if status is None:
+        return AssessmentStatus.not_started
+
+    raw_status = getattr(status, "value", status)
+    return AssessmentStatus(str(raw_status))
+
+
+def _response_payload_dict(payload: object) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    return payload
 
 
 def update_profile_section(db: Session, application: Application, payload: ProfileSectionPayload) -> Application:
